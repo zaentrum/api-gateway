@@ -1,0 +1,35 @@
+# Placeholder oauth2-proxy config (alphav1 / CFG) for the zaentrum edge.
+# Sidecars Envoy and brokers human-interactive logins for any non-API
+# UI routes that need a cookie session instead of a bearer token.
+
+http_address: "127.0.0.1:4180"
+reverse_proxy: true
+provider: "keycloak-oidc"
+provider_display_name: "Identity"
+
+oidc_issuer_url: "https://identity.example.com/realms/zaentrum"
+client_id: "edge"
+# client_secret is sourced from a Kubernetes Secret at runtime; never commit.
+client_secret_file: "/secrets/oauth2-proxy/client_secret"
+
+email_domains:
+  - "*"
+allowed_groups:
+  - "users"
+
+cookie_name: "_zaentrum_session"
+cookie_secret_file: "/secrets/oauth2-proxy/cookie_secret"
+cookie_secure: true
+cookie_samesite: "lax"
+cookie_expire: "12h"
+
+skip_provider_button: true
+pass_authorization_header: true
+pass_access_token: true
+set_authorization_header: true
+set_xauthrequest: true
+
+upstreams:
+  - "static://200"
+
+redirect_url: "https://api.example.com/oauth2/callback"

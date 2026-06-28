@@ -1,0 +1,125 @@
+# Placeholder Envoy v3 bootstrap for the zaentrum edge gateway.
+# Templated per environment at deploy time. This file is a starting
+# point so reviewers can see the intended shape.
+
+admin:
+  address:
+    socket_address:
+      address: 0.0.0.0
+      port_value: 9901
+
+static_resources:
+  listeners:
+    - name: ingress_https
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8443
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: edge
+                codec_type: AUTO
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                route_config:
+                  name: edge_routes
+                  virtual_hosts:
+                    - name: api
+                      domains: ["api.example.com"]
+                      routes:
+                        - match: { prefix: "/api/v1/catalog/" }
+                          route: { cluster: katalog_api }
+                        - match: { prefix: "/api/v1/stream/" }
+                          route: { cluster: chino_stream }
+                        - match: { prefix: "/api/v1/artwork/" }
+                          route: { cluster: artwork }
+                        - match: { prefix: "/healthz" }
+                          route: { cluster: gateway_healthz }
+                http_filters:
+                  - name: envoy.filters.http.jwt_authn
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                      providers:
+                        keycloak:
+                          issuer: https://identity.example.com/realms/zaentrum
+                          remote_jwks:
+                            http_uri:
+                              uri: https://identity.example.com/realms/zaentrum/protocol/openid-connect/certs
+                              cluster: keycloak
+                              timeout: 5s
+                            cache_duration: { seconds: 300 }
+                          forward: true
+                          payload_in_metadata: jwt_payload
+                      rules:
+                        - match: { prefix: "/api/v1/" }
+                          requires: { provider_name: keycloak }
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: katalog_api
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: katalog_api
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: katalog-api.zaentrum.svc.cluster.local
+                      port_value: 80
+    - name: chino_stream
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: chino_stream
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: chino-stream.zaentrum.svc.cluster.local
+                      port_value: 80
+    - name: artwork
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: artwork
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: artwork.zaentrum.svc.cluster.local
+                      port_value: 80
+    - name: gateway_healthz
+      type: STATIC
+      load_assignment:
+        cluster_name: gateway_healthz
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: 127.0.0.1
+                      port_value: 8080
+    - name: keycloak
+      type: STRICT_DNS
+      connect_timeout: 5s
+      load_assignment:
+        cluster_name: keycloak
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: identity.example.com
+                      port_value: 443
+      transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext

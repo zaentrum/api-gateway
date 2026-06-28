@@ -1,0 +1,21 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: api-gateway
+  namespace: zaentrum
+  labels:
+    app: api-gateway
+  annotations:
+    haproxy.router.openshift.io/timeout: "120s"
+spec:
+  host: api.example.com
+  to:
+    kind: Service
+    name: api-gateway
+    weight: 100
+  port:
+    targetPort: https
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

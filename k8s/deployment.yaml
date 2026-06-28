@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: zaentrum
+  labels:
+    app: api-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      serviceAccountName: api-gateway
+      containers:
+        - name: envoy
+          image: envoyproxy/envoy:v1.30-latest
+          args: ["-c", "/etc/envoy/envoy.yaml", "--service-node", "edge", "--service-cluster", "edge"]
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: admin
+              containerPort: 9901
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits:   { cpu: "1",    memory: "512Mi" }
+          volumeMounts:
+            - name: envoy-config
+              mountPath: /etc/envoy
+              readOnly: true
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+          args: ["--config=/etc/oauth2-proxy/oauth2-proxy.cfg"]
+          ports:
+            - name: oauth2
+              containerPort: 4180
+          resources:
+            requests: { cpu: "50m",  memory: "64Mi" }
+            limits:   { cpu: "500m", memory: "256Mi" }
+          volumeMounts:
+            - name: oauth2-config
+              mountPath: /etc/oauth2-proxy
+              readOnly: true
+            - name: oauth2-secrets
+              mountPath: /secrets/oauth2-proxy
+              readOnly: true
+        - name: healthz
+          image: zaentrum/api-gateway:placeholder
+          ports:
+            - name: healthz
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /healthz, port: healthz }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: healthz }
+            periodSeconds: 30
+          resources:
+            requests: { cpu: "10m", memory: "16Mi" }
+            limits:   { cpu: "100m", memory: "64Mi" }
+      volumes:
+        - name: envoy-config
+          configMap:
+            name: api-gateway-envoy
+        - name: oauth2-config
+          configMap:
+            name: api-gateway-oauth2
+        - name: oauth2-secrets
+          secret:
+            secretName: api-gateway-oauth2-secrets
